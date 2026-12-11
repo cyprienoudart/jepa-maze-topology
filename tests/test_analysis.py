@@ -4,6 +4,8 @@ import numpy as np
 import pytest
 
 from jepa_maze_topology.analysis import (
+    bar_count,
+    bar_measures,
     cloud_measures,
     distance_spearman,
     h1_summary,
@@ -130,3 +132,71 @@ def test_run_onsets_keys():
         f"{m}@k5" for m in ("spearman_global", "spearman_local", "h1_ratio")
     }
     assert out["h1_ratio@k5"] == {"first": 10, "sustained": 10}
+
+
+def test_bar_count_reads_the_widest_drop():
+    assert bar_count([3.2, 3.1, 0.4, 0.35, 0.3])["count"] == 2  # two pillars
+    assert bar_count([3.2, 0.5, 0.45, 0.4, 0.3])["count"] == 1  # one pillar
+    assert bar_count([2.2, 2.1, 1.6, 1.5, 1.4])["count"] == 0  # no drop of 2
+    # Nothing after the last bar is an infinite drop: the floor keeps noise bars out of it.
+    assert bar_count([3.2, 0.5, 0.45])["count"] == 3
+    assert bar_count([3.2, 0.5, 0.45], floor=0.6)["count"] == 1
+    assert bar_count([1.0])["count"] == 1  # a single bar: infinite drop
+    assert bar_count([]) == {"count": 0, "gap": None}
+    # Noise bars of a flat region: a relative drop, but nothing above the sampling floor.
+    assert bar_count([0.4, 0.19, 0.15, 0.14, 0.13])["count"] == 1
+    assert bar_count([0.4, 0.19, 0.15, 0.14, 0.13], floor=1.0) == {"count": 0, "gap": None}
+    # The widest drop is only looked for among the bars above the floor.
+    assert bar_count([1.5, 0.27, 0.25, 0.01], floor=1.0)["count"] == 1
+
+
+def flat_torus(n=800, seed=0):
+    """Uniform points of the flat torus [0, 2 pi)^2, as (cos, sin, cos, sin) in R^4."""
+    rng = np.random.default_rng(seed)
+    a, b = rng.uniform(0, 2 * np.pi, (2, n))
+    return np.stack([np.cos(a), np.sin(a), np.cos(b), np.sin(b)], axis=1)
+
+
+def test_bar_counts_of_circle_segment_and_torus():
+    circle, _ = noisy_circle()
+    dgms = persistence(knn_geodesic(normalize_cloud(circle), 10), n_landmarks=200)
+    assert bar_measures(dgms, 1)["h1_count"] == 1
+    segment, _ = noisy_segment()
+    dgms = persistence(knn_geodesic(normalize_cloud(segment), 10), n_landmarks=200)
+    assert bar_measures(dgms, 1)["h1_count"] == 0
+    walk = np.zeros((800, 800))  # unused by the bars
+    torus = cloud_measures(flat_torus(), walk, 10, n_landmarks=300, maxdim=2, n_landmarks_h2=150)
+    assert (torus["h1_count"], torus["h2_count"]) == (2, 1)
+    assert len(torus["h1_top"]) == 5 and torus["h1_top"] == sorted(torus["h1_top"])[::-1]
+    with pytest.raises(ValueError):
+        cloud_measures(flat_torus(50), np.zeros((50, 50)), 5, maxdim=3)
+
+
+def test_run_onsets_bar_counts():
+    counts = [(0, 0), (1, 0), (2, 0), (2, 1), (2, 1), (2, 1)]
+    cps = [
+        {
+            "step": s,
+            "std": 1.0,
+            "rankme": 10.0,
+            "probe_r2": 1.0,
+            "probe_r2_state": 0.1 * s,
+            "by_k": {
+                "5": {
+                    "spearman_global": 1.0,
+                    "spearman_local": 1.0,
+                    "h1_ratio": 1.0,
+                    "h1_count": c1,
+                    "h2_count": c2,
+                }
+            },
+        }
+        for s, (c1, c2) in enumerate(counts)
+    ]
+    out = run_onsets({"params": {"ks": [5], "maxdim": 2}, "checkpoints": cps})
+    assert out["h1_count>=1@k5"] == {"first": 1, "sustained": 1}
+    assert out["h1_count>=2@k5"] == {"first": 2, "sustained": 2}
+    assert out["h2_count>=1@k5"] == {"first": 3, "sustained": 3}
+    assert out["probe_r2_state"] == {"first": 5, "sustained": 5}
+    no_h2 = run_onsets({"params": {"ks": [5]}, "checkpoints": cps})
+    assert "h2_count>=1@k5" not in no_h2 and "h1_count>=2@k5" in no_h2

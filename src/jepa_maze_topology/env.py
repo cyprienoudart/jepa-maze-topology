@@ -11,6 +11,13 @@ walking distances are shortest paths in that space, on a fine grid of nodes.
 
 A map is any grid of free cells and walls, built from ASCII by :func:`maze_from_ascii`
 (``#`` wall, ``.`` free), so new maps (two pillars, ...) only need a new string.
+
+A map can also be periodic (``periodic=True``, square grids only): the grid tiles the plane,
+so leaving through the right edge comes back through the left one and the configuration
+space is a torus. Positions are then kept in ``[0, width) x [0, height)``, walking distances
+wrap around, and the agent crossing an edge is drawn on both sides of the frame. The torus
+map has no wall at all; :meth:`Maze.state_coordinates` gives the flat-torus coordinates in
+which straight-line distances follow the torus locally.
 """
 
 from __future__ import annotations
@@ -34,6 +41,22 @@ PILLAR_ASCII = """
 ########
 """
 
+# Two loops: two 2x2 pillars side by side in a 10x6 room, corridors two cells wide everywhere.
+TWO_PILLAR_ASCII = """
+############
+#..........#
+#..........#
+#..##..##..#
+#..##..##..#
+#..........#
+#..........#
+############
+"""
+
+# A torus: an 8x8 grid without walls whose opposite edges are glued (periodic map). Same pixel
+# scale as the 8x8 maps above (8 pixels per cell in a 64-pixel frame).
+TORUS_ASCII = "\n".join(["." * 8] * 8)
+
 # No loop: the same room, with the pillar extended down to the bottom wall (a U corridor).
 U_ASCII = """
 ########
@@ -49,10 +72,14 @@ U_ASCII = """
 
 @dataclass(frozen=True)
 class Maze:
-    """A grid of cells, ``walls[i, j]`` True where row ``i``, column ``j`` is a wall."""
+    """A grid of cells, ``walls[i, j]`` True where row ``i``, column ``j`` is a wall.
+
+    ``periodic``: the grid tiles the plane (a torus), see the module docstring.
+    """
 
     name: str
     walls: np.ndarray
+    periodic: bool = False
 
     @property
     def height(self) -> int:
@@ -67,11 +94,47 @@ class Maze:
         """Center of the grid; for the pillar map, the center of the pillar."""
         return np.array([self.width / 2, self.height / 2])
 
+    @property
+    def period(self) -> np.ndarray:
+        """``(width, height)``: the period along x and y of a periodic map."""
+        return np.array([self.width, self.height], dtype=float)
+
     def to_ascii(self) -> str:
         return "\n".join("".join("#" if w else "." for w in row) for row in self.walls)
 
+    def wrap(self, positions: np.ndarray) -> np.ndarray:
+        """Positions brought back into the grid on a periodic map; unchanged otherwise."""
+        positions = np.asarray(positions, dtype=float)
+        return np.mod(positions, self.period) if self.periodic else positions
+
+    def displacement(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        """``b - a``, through the shortest way around on a periodic map."""
+        d = np.asarray(b, dtype=float) - np.asarray(a, dtype=float)
+        if self.periodic:
+            d = np.mod(d + self.period / 2, self.period) - self.period / 2
+        return d
+
+    def state_coordinates(self, positions: np.ndarray) -> np.ndarray:
+        """Coordinates of the configuration space in which it has its true topology.
+
+        The position itself on an ordinary map; on a periodic map, the flat torus in R^4,
+        ``(cos, sin)`` of each axis scaled by ``period / 2 pi``, so that straight-line
+        distances match walking distances at short range and wrap around.
+        """
+        positions = np.asarray(positions, dtype=float)
+        if not self.periodic:
+            return positions
+        r = self.period / (2 * np.pi)
+        theta = positions / r
+        return np.concatenate([r * np.cos(theta), r * np.sin(theta)], axis=-1)
+
     def wall_at(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-        """True where the point ``(x, y)`` lies in a wall cell or outside the grid."""
+        """True where the point ``(x, y)`` lies in a wall cell or outside the grid.
+
+        On a periodic map, nothing is outside: the point is first wrapped into the grid.
+        """
+        if self.periodic:
+            x, y = np.mod(x, self.width), np.mod(y, self.height)
         col = np.floor(x).astype(int)
         row = np.floor(y).astype(int)
         inside = (col >= 0) & (col < self.width) & (row >= 0) & (row < self.height)
@@ -99,8 +162,12 @@ class Maze:
         )
 
 
-def maze_from_ascii(text: str, name: str) -> Maze:
-    """Build a maze from rows of ``#`` (wall) and ``.`` (free); blank lines are dropped."""
+def maze_from_ascii(text: str, name: str, periodic: bool = False) -> Maze:
+    """Build a maze from rows of ``#`` (wall) and ``.`` (free); blank lines are dropped.
+
+    ``periodic``: opposite edges glued (a torus); the grid must then be square, so that one
+    frame shows exactly one period along both axes.
+    """
     rows = [line.strip() for line in text.strip("\n").splitlines() if line.strip()]
     if not rows:
         raise ValueError("empty maze")
@@ -112,12 +179,16 @@ def maze_from_ascii(text: str, name: str) -> Maze:
     walls = np.array([[c == "#" for c in r] for r in rows], dtype=bool)
     if walls.all():
         raise ValueError("maze has no free cell")
-    return Maze(name=name, walls=walls)
+    if periodic and walls.shape[0] != walls.shape[1]:
+        raise ValueError(f"a periodic maze must be square, got {walls.shape}")
+    return Maze(name=name, walls=walls, periodic=periodic)
 
 
 MAPS: dict[str, Maze] = {
     "pillar": maze_from_ascii(PILLAR_ASCII, "pillar"),
     "u": maze_from_ascii(U_ASCII, "u"),
+    "twopillar": maze_from_ascii(TWO_PILLAR_ASCII, "twopillar"),
+    "torus": maze_from_ascii(TORUS_ASCII, "torus", periodic=True),
 }
 
 
@@ -125,7 +196,8 @@ def angle_around(positions: np.ndarray, center: np.ndarray) -> np.ndarray:
     """Angle in ``(-pi, pi]`` of ``positions`` around ``center``.
 
     Measured with ``atan2(y - cy, x - cx)``: with ``y`` pointing down, it grows clockwise
-    on the image. Around the pillar, it is the circular coordinate of the loop.
+    on the image. Around the pillar, it is the circular coordinate of the loop; on the
+    two-pillar map and the torus it is not a coordinate of any loop.
     """
     d = np.asarray(positions, dtype=float) - center
     return np.arctan2(d[..., 1], d[..., 0])
@@ -138,7 +210,8 @@ class Dynamics:
     ``v <- damping * v + accel * a``, speed clipped to ``max_speed``, then the move is split
     into ``substeps``; on each substep and each axis, a move that would hit a wall is
     cancelled and that velocity component set to zero (the mass stops against the wall).
-    ``max_speed`` < 1 cell per step, so no step can jump over a wall cell.
+    ``max_speed`` < 1 cell per step, so no step can jump over a wall cell. On a periodic
+    map, the position is wrapped back into the grid at the end of the step.
     """
 
     radius: float = 0.25
@@ -166,7 +239,7 @@ class Dynamics:
                 pos = np.where(hit[:, None], pos, trial)
                 moving[hit, axis] = False
         vel = np.where(moving, vel, 0.0)
-        return pos, vel
+        return maze.wrap(pos), vel
 
     def collides(self, maze: Maze, positions: np.ndarray) -> np.ndarray:
         return maze.collides(positions, self.radius)
@@ -232,9 +305,13 @@ def render(maze: Maze, positions: np.ndarray, radius: float, size: int = 64) -> 
     """Top-down grayscale frames, ``uint8`` of shape ``positions.shape[:-1] + (size, size)``.
 
     Free space 0, walls ``WALL_GRAY``, the agent an anti-aliased disk of ``AGENT_GRAY``.
-    The map is scaled to fit ``size`` pixels along its longer side.
+    The map is scaled to fit ``size`` pixels along its longer side. On a periodic map (square,
+    so the frame is exactly one period), pixel-to-agent offsets wrap around: an agent crossing
+    an edge shows on both sides, and the frame is a continuous function of the position on
+    the torus.
     """
     scale = size / max(maze.width, maze.height)
+    period_px = maze.period * scale if maze.periodic else None
     centers = (np.arange(size) + 0.5) / scale
     px, py = np.meshgrid(centers, centers)  # px varies along columns, py along rows
     background = np.where(maze.wall_at(px, py), WALL_GRAY, 0).astype(np.float32)
@@ -246,6 +323,10 @@ def render(maze: Maze, positions: np.ndarray, radius: float, size: int = 64) -> 
         chunk = flat[start : start + 1024]
         dx = pix - chunk[:, 0:1]  # (B, size), along columns
         dy = pix - chunk[:, 1:2]  # (B, size), along rows
+        if period_px is not None:
+            px_x, px_y = (float(p) for p in period_px)
+            dx = np.mod(dx + px_x / 2, px_x) - px_x / 2
+            dy = np.mod(dy + px_y / 2, px_y) - px_y / 2
         dist = np.sqrt(dy[:, :, None] ** 2 + dx[:, None, :] ** 2)
         alpha = np.clip(r_px + 0.5 - dist, 0.0, 1.0)
         img = background * (1.0 - alpha) + AGENT_GRAY * alpha
@@ -259,7 +340,8 @@ class WalkGraph:
 
     ``nodes`` (M, 2): centers of the fine cells (``resolution`` per cell and per axis) where
     the agent fits; ``dist`` (M, M): shortest-path lengths between them, 8-connected without
-    cutting corners. A position is mapped to its nearest node.
+    cutting corners, wrapping around the edges of a periodic map. A position is mapped to
+    its nearest node.
     """
 
     nodes: np.ndarray
@@ -286,7 +368,11 @@ def build_walk_graph(maze: Maze, radius: float, resolution: int = 4) -> WalkGrap
     index = np.full((h, w), -1)
     index[free] = np.arange(free.sum())
 
+    def wrap(r: np.ndarray, c: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        return (np.mod(r, h), np.mod(c, w)) if maze.periodic else (r, c)
+
     def is_free(r: np.ndarray, c: np.ndarray) -> np.ndarray:
+        r, c = wrap(r, c)
         ok = (r >= 0) & (r < h) & (c >= 0) & (c < w)
         out = np.zeros(r.shape, dtype=bool)
         out[ok] = free[r[ok], c[ok]]
@@ -300,6 +386,7 @@ def build_walk_graph(maze: Maze, radius: float, resolution: int = 4) -> WalkGrap
         ok = is_free(nr, nc)
         if dr and dc:  # diagonal: both orthogonal neighbours must be free (no corner cutting)
             ok &= is_free(fr + dr, fc) & is_free(fr, fc + dc)
+        nr, nc = wrap(nr, nc)
         src.append(index[fr[ok], fc[ok]])
         dst.append(index[nr[ok], nc[ok]])
         length.append(np.full(ok.sum(), step * np.hypot(dr, dc)))
