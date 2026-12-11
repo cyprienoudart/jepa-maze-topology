@@ -1,0 +1,19 @@
+.DS_Store
+**/.DS_Store
+.env
+**/.env
+.env.*
+!**/.env.example
+**/__pycache__/
+*.pyc
+node_modules/
+.venv/
+
+# Claude Code : réglages machine et worktrees des sessions parallèles
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+.claude/worktrees/
+
+# Doublons d'un dossier synchronisé (iCloud, Dropbox) : « fichier 2.ts », toujours des copies périmées.
+* [0-9].*
+* [0-9]

@@ -1,0 +1,60 @@
+# Statut ClickUp suivi depuis GitHub (CLAUDE.md, « Finir » et « Fusion »).
+#   PR ouverte (ou sortie de brouillon) → la tâche passe « in review »
+#   PR fusionnée                         → la tâche passe « complete »
+# La tâche est celle du titre de la PR (`CU-<id>`), sinon celle de la ligne « **Tâche ClickUp** : CU-<id> »
+# de la description. Les autres ids cités dans la description ne sont jamais touchés.
+# Pour une PR qui ne clôt pas sa tâche (livrable partiel), écrire « ClickUp : ne pas clore » dans la description.
+# Secret requis : CLICKUP_TOKEN (Settings → Secrets and variables → Actions). Sans lui, le job avertit et passe.
+name: ClickUp statut
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, closed]
+
+permissions:
+  contents: read
+
+jobs:
+  statut:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Statut de la tâche ClickUp
+        env:
+          TOKEN: ${{ secrets.CLICKUP_TOKEN }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          ACTION: ${{ github.event.action }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          id="$(printf '%s' "$PR_TITLE" | grep -oE 'CU-[a-z0-9]{6,}' | head -1 | cut -c4- || true)"
+          if [ -z "$id" ]; then
+            id="$(printf '%s' "$PR_BODY" | grep -iE '^\*\*Tâche ClickUp\*\*' | grep -oE 'CU-[a-z0-9]{6,}' | head -1 | cut -c4- || true)"
+          fi
+          if [ -z "$id" ]; then echo "::notice::Aucune tâche ClickUp dans le titre ni la ligne « Tâche ClickUp » : rien à faire."; exit 0; fi
+          if [ -z "$TOKEN" ]; then echo "::warning::Secret CLICKUP_TOKEN absent : statut de $id non mis à jour."; exit 0; fi
+          case "$ACTION" in
+            closed)
+              [ "$MERGED" = "true" ] || { echo "PR fermée sans fusion : statut inchangé."; exit 0; }
+              if printf '%s' "$PR_BODY" | grep -qi 'ClickUp : ne pas clore'; then
+                echo "::notice::« ClickUp : ne pas clore » dans la description : $id reste ouverte."; exit 0
+              fi
+              status="complete" ;;
+            *) status="in review" ;;
+          esac
+          resp="$(curl -s -X PUT "https://api.clickup.com/api/v2/task/$id" \
+            -H "Authorization: $TOKEN" -H "Content-Type: application/json" \
+            -d "{\"status\":\"$status\"}")"
+          got="$(printf '%s' "$resp" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("status",{}).get("status") or d.get("err",""))' 2>/dev/null || echo "réponse illisible")"
+          if [ "$got" = "$status" ]; then
+            echo "::notice::ClickUp $id → $status (https://app.clickup.com/t/$id)"
+          else
+            echo "::warning::ClickUp $id : statut « $status » non confirmé (réponse : $got)."; exit 0
+          fi
+          if [ "$status" = "complete" ]; then
+            curl -s -o /dev/null -X POST "https://api.clickup.com/api/v2/task/$id/comment" \
+              -H "Authorization: $TOKEN" -H "Content-Type: application/json" \
+              -d "{\"comment_text\":\"[PROGRESS] PR fusionnée : $PR_URL (statut complete posé par l'Action ClickUp statut).\",\"notify_all\":false}"
+          fi

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(bash tools/git/tache.sh:*)",
+      "Bash(bash tools/git/finir.sh pr:*)",
+      "Bash(bash tools/ci/ci_locale.sh:*)",
+      "Bash(bash tools/ci/checks.sh:*)",
+      "Bash(bash tools/git/garde.test.sh)",
+      "Bash(sh tools/clickup/cu.sh:*)",
+      "Bash(sh tools/clickup/prendre.sh:*)",
+      "Bash(sh tools/clickup/journal.sh:*)",
+      "Bash(sh tools/clickup/cocher.sh:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh pr list:*)",
+      "Bash(gh pr diff:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git branch:*)",
+      "Bash(git show:*)",
+      "Bash(git fetch:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git worktree list:*)"
+    ],
+    "deny": [
+      "mcp__claude_ai_ClickUp"
+    ]
+  },
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/tools/git/garde.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

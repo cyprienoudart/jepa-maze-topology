@@ -1,0 +1,16 @@
+# Relecture demandée automatiquement (CLAUDE.md). La dernière règle qui correspond l'emporte.
+# Lister tout le monde : GitHub ne demande jamais la relecture à l'auteur de la PR.
+# La relecture est demandée, pas exigée : main ne bloque que sur le check `checks`.
+*               @cyprienoudart
+
+# Règles communes.
+/.github/       @cyprienoudart
+/CLAUDE.md      @cyprienoudart
+/.claude/       @cyprienoudart
+/tools/         @cyprienoudart
+
+# Zones partagées (CLAUDE.md).
+/README.md      @cyprienoudart
+pyproject.toml  @cyprienoudart
+requirements*.txt @cyprienoudart
+uv.lock         @cyprienoudart

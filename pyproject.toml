@@ -1,0 +1,41 @@
+[project]
+name = "jepa-maze-topology"
+version = "0.1.0"
+description = "Tracking the topology of a small action-conditioned JEPA's latent space during training"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "torch>=2.5",
+    "matplotlib>=3.9",
+    "scikit-learn>=1.5",
+    "ripser>=0.6.10",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+# CI (Linux): CPU-only torch wheels, much lighter than the default CUDA ones.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 100
+# tools/ belongs to the project tooling (outils zone), not to the Python package.
+extend-exclude = ["tools", ".claude"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
