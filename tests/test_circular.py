@@ -1,5 +1,10 @@
+import importlib.util
+from dataclasses import asdict, replace
+from pathlib import Path
+
 import numpy as np
 import pytest
+import torch
 
 from jepa_maze_topology.circular import (
     align,
@@ -15,6 +20,9 @@ from jepa_maze_topology.circular import (
     strength_distance,
     zscore,
 )
+from jepa_maze_topology.train import Run, TrainConfig, build_model, embed
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "circular.py"
 
 # Small sizes keep the tests fast; same proportions as the analysis.
 N, N_SAMPLE, K_DENSITY, K_DISTANCE = 800, 150, 80, 50
@@ -123,3 +131,26 @@ def test_null_test_criteria():
     assert not t["significant"]
     with pytest.raises(ValueError):
         null_test(1.0, np.array([]))
+
+
+def test_encode_reads_a_checkpoint_back_into_the_trained_model(tmp_path):
+    """scripts/circular.py embeds with the model of build_model, every config field included."""
+    spec = importlib.util.spec_from_file_location("circular_script", SCRIPT)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    cfg = TrainConfig(
+        latent_dim=8,
+        encoder_width=4,
+        predictor_hidden=16,
+        predictor_alpha=0.5,
+        predictor_residual=True,
+        ema_momentum=0.5,
+        seed=3,
+    )
+    # Weights that differ from the config's initialization, as after training.
+    trained = build_model(replace(cfg, seed=99), image_size=16).eval()
+    torch.save(trained.state_dict(), tmp_path / "step_000005.pt")
+    run = Run(tmp_path, {"config": asdict(cfg)}, {}, [5], {})
+    frames = np.random.default_rng(0).integers(0, 256, (7, 16, 16), dtype=np.uint8)
+    expected = embed(trained, torch.from_numpy(frames)).astype(np.float64)
+    assert np.array_equal(script.encode(run, 5, frames), expected)

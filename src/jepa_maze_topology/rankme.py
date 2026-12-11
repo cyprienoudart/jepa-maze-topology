@@ -25,11 +25,10 @@ from __future__ import annotations
 import math
 
 import numpy as np
-import torch
 
 from jepa_maze_topology.analysis import RANKME_EPS, rankme
 from jepa_maze_topology.model import Encoder
-from jepa_maze_topology.train import Run, probe_r2
+from jepa_maze_topology.train import Run, load_model, probe_r2
 
 VARIANCE_SHARES = (0.9, 0.99)
 
@@ -147,9 +146,4 @@ def load_encoder(run: Run, step: int, image_size: int) -> Encoder:
 
     ``image_size`` is the side of the dataset's frames (``Dataset.meta["image_size"]``).
     """
-    c = run.meta["config"]
-    state = torch.load(run.path / f"step_{step:06d}.pt", map_location="cpu")
-    prefix = "encoder."
-    encoder = Encoder(c["latent_dim"], image_size, c["encoder_width"])
-    encoder.load_state_dict({k[len(prefix) :]: v for k, v in state.items() if k.startswith(prefix)})
-    return encoder.eval()
+    return load_model(run, step, image_size).encoder
