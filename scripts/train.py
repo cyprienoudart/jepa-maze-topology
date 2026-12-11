@@ -2,9 +2,13 @@
 
     uv run python scripts/train.py [--maps pillar u] [--variants vicreg none-nosg none]
         [--seeds 0 1] [--steps 3000] [--device auto]
+        [--reg-kwargs '{"weight": 10}'] [--name-suffix=-w10] [--figures DIR]
 
 A variant is a registered regularizer name (``jepa_maze_topology.losses``), optionally
-suffixed by ``-nosg`` to let the gradient flow into the targets (no stop gradient). Each run
+suffixed by ``-nosg`` to let the gradient flow into the targets (no stop gradient); SVReg
+(Ren et al.) is ``svreg-nosg``, its per-axis floor ``svreg_axis-nosg``. ``--reg-kwargs`` (JSON)
+goes to the regularizer of every variant; ``--name-suffix`` then tells the runs apart
+(``<map>-<variant><suffix>-s<seed>``). Each run
 writes ``$JEPA_MAZE_TOPOLOGY_DATA/runs/<map>-<variant>-s<seed>/`` (format in
 ``jepa_maze_topology.train``); the script then writes ``summary.json`` and
 ``training.png`` (std, linear-probe R^2 and effective rank against the step, log scale) in
@@ -30,9 +34,12 @@ NOSG = "-nosg"
 
 def config_for(map_name: str, variant: str, seed: int, args: argparse.Namespace) -> TrainConfig:
     regularizer = variant.removesuffix(NOSG)
+    name = f"{map_name}-{variant}{args.name_suffix}-s{seed}" if args.name_suffix else None
     return TrainConfig(
         map=map_name,
         regularizer=regularizer,
+        regularizer_kwargs=json.loads(args.reg_kwargs),
+        run_name=name,
         seed=seed,
         steps=args.steps,
         stop_grad=not variant.endswith(NOSG),
@@ -41,9 +48,15 @@ def config_for(map_name: str, variant: str, seed: int, args: argparse.Namespace)
     )
 
 
+def series_name(config: dict) -> str:
+    """The run name without its map and seed: the variant, plus the name suffix if any."""
+    cfg = TrainConfig(**config)
+    return cfg.name().removeprefix(f"{cfg.map}-").removesuffix(f"-s{cfg.seed}")
+
+
 def plot(results: list[TrainResult], path: Path) -> None:
     maps = sorted({r.config["map"] for r in results})
-    variants = sorted({TrainConfig(**r.config).variant() for r in results})
+    variants = sorted({series_name(r.config) for r in results})
     colors = {v: f"C{i}" for i, v in enumerate(variants)}
     metrics = [("std", "mean std per dim", "log"), ("probe_r2", "position probe R^2", "linear")]
     metrics.append(("eff_rank", "effective rank (RankMe)", "linear"))
@@ -53,7 +66,7 @@ def plot(results: list[TrainResult], path: Path) -> None:
             for r in results:
                 if r.config["map"] != map_name:
                     continue
-                v = TrainConfig(**r.config).variant()
+                v = series_name(r.config)
                 steps = [max(c["step"], 0.5) for c in r.checkpoints]  # step 0 drawn at 0.5
                 ax.plot(
                     steps,
@@ -87,6 +100,8 @@ def main() -> None:
     parser.add_argument("--steps", type=int, default=3000)
     parser.add_argument("--n-checkpoints", type=int, default=30)
     parser.add_argument("--device", default="auto")
+    parser.add_argument("--reg-kwargs", default="{}", help="JSON, e.g. '{\"weight\": 10}'")
+    parser.add_argument("--name-suffix", default="", help="appended to the variant in run names")
     parser.add_argument("--figures", type=Path, default=None, help="default: $DATA/figures/4.3")
     args = parser.parse_args()
     figures = args.figures or data_dir() / "figures" / "4.3"
@@ -110,6 +125,7 @@ def main() -> None:
     summary = [
         {
             "name": TrainConfig(**r.config).name(),
+            "regularizer_kwargs": r.config["regularizer_kwargs"],
             "run_dir": r.run_dir,
             "device": r.device,
             "seconds": round(r.seconds, 1),

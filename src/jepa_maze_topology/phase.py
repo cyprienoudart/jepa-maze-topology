@@ -41,8 +41,9 @@ import scipy.stats
 import torch
 from sklearn.decomposition import PCA
 
+from jepa_maze_topology.analysis import rankme
 from jepa_maze_topology.data import Dataset
-from jepa_maze_topology.train import effective_rank, fixed_set, probe_r2, split_trajectories
+from jepa_maze_topology.train import fixed_set, probe_r2, split_trajectories
 
 # ---------------------------------------------------------------- spectral ratios
 
@@ -352,7 +353,7 @@ def train_linear(data: LinearData, cfg: LinearConfig) -> dict:
                 "t": step * lr,
                 "w_sv": np.linalg.svd(w, compute_uv=False).tolist(),
                 "std": float(z.std(axis=0).mean()),
-                "eff_rank": effective_rank(sv),
+                "eff_rank": rankme(sv),
                 "probe_r2": live_probe_r2(z, data),
             }
         )

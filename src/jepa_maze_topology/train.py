@@ -25,7 +25,8 @@ directory renamed at the end (never half a run):
   - ``singular_values``      float32 (min(F, D),), of the centered embeddings, descending
   - ``singular_values_raw``  float32 (min(F, D),), of the raw (uncentered) embeddings
   - ``std``                  float, mean over dimensions of the per-dimension std
-  - ``eff_rank``             float, RankMe effective rank of the centered embeddings
+  - ``eff_rank``             float, RankMe (:func:`~jepa_maze_topology.analysis.rankme`) of
+    the centered embeddings
   - ``probe_r2``             float, R^2 of a linear probe of the position (fit / score halves)
   - ``loss``, ``pred``, ``reg``  float, training losses averaged since the previous
     checkpoint (NaN at step 0)
@@ -40,7 +41,6 @@ not exactly.
 from __future__ import annotations
 
 import json
-import math
 import os
 import shutil
 import time
@@ -53,6 +53,7 @@ from sklearn.linear_model import LinearRegression
 from sklearn.metrics import r2_score
 
 from jepa_maze_topology import data_dir
+from jepa_maze_topology.analysis import rankme
 from jepa_maze_topology.data import Dataset, load_dataset
 from jepa_maze_topology.losses import get_regularizer, jepa_loss
 from jepa_maze_topology.model import JEPA
@@ -154,15 +155,6 @@ def fixed_set(ds: Dataset, val_traj: np.ndarray, size: int, seed: int) -> dict[s
     }
 
 
-def effective_rank(singular_values: np.ndarray) -> float:
-    """RankMe (Garrido et al. 2023): exp of the entropy of the normalized singular values."""
-    s = np.asarray(singular_values, dtype=np.float64)
-    if s.sum() <= 0:
-        return 1.0
-    p = s / s.sum() + 1e-12
-    return float(math.exp(-(p * np.log(p)).sum()))
-
-
 def probe_r2(embeddings: np.ndarray, positions: np.ndarray, fit: np.ndarray) -> float:
     """R^2 (averaged over x and y) of a linear map embeddings -> position, scored on ``~fit``."""
     x = embeddings.astype(np.float64)
@@ -177,7 +169,7 @@ def embedding_metrics(emb: np.ndarray, fixed: dict[str, np.ndarray]) -> dict:
         "singular_values": sv,
         "singular_values_raw": sv_raw,
         "std": float(emb.std(axis=0).mean()),
-        "eff_rank": effective_rank(sv),
+        "eff_rank": rankme(sv),
         "probe_r2": probe_r2(emb, fixed["positions"], fixed["probe_fit"]),
     }
 
@@ -186,6 +178,25 @@ def embedding_metrics(emb: np.ndarray, fixed: dict[str, np.ndarray]) -> dict:
 def embed(model: JEPA, frames: torch.Tensor, batch: int = 500) -> np.ndarray:
     out = [model.encoder(frames[i : i + batch]).float().cpu() for i in range(0, len(frames), batch)]
     return torch.cat(out).numpy().astype(np.float32)
+
+
+def build_model(config: TrainConfig, action_dim: int = 2, image_size: int = 64) -> JEPA:
+    """The JEPA of ``config`` at its initialization (on CPU), seeded by ``config.seed``.
+
+    The one place the model is built: :func:`train` starts from it, and any analysis that
+    needs the initial weights of a run (phase diagrams) calls it with the same config.
+    """
+    torch.manual_seed(config.seed)
+    return JEPA(
+        latent_dim=config.latent_dim,
+        action_dim=action_dim,
+        image_size=image_size,
+        encoder_width=config.encoder_width,
+        predictor_hidden=config.predictor_hidden,
+        predictor_alpha=config.predictor_alpha,
+        predictor_residual=config.predictor_residual,
+        ema_momentum=config.ema_momentum,
+    )
 
 
 def _write_json(path: Path, obj) -> None:
@@ -211,18 +222,9 @@ def train(config: TrainConfig) -> TrainResult:
     actions = torch.from_numpy(np.asarray(ds.actions[train_traj])).to(device)
     fixed_frames = torch.from_numpy(np.asarray(ds.frames[fixed["traj"], fixed["t"]])).to(device)
 
-    torch.manual_seed(config.seed)
     rng = np.random.default_rng(config.seed)
-    model = JEPA(
-        latent_dim=config.latent_dim,
-        action_dim=actions.shape[-1],
-        image_size=frames.shape[-1],
-        encoder_width=config.encoder_width,
-        predictor_hidden=config.predictor_hidden,
-        predictor_alpha=config.predictor_alpha,
-        predictor_residual=config.predictor_residual,
-        ema_momentum=config.ema_momentum,
-    ).to(device)
+    model = build_model(config, action_dim=actions.shape[-1], image_size=frames.shape[-1])
+    model = model.to(device)
     params = [*model.encoder.parameters(), *model.predictor.parameters()]
     opt = torch.optim.AdamW(params, lr=config.lr, weight_decay=config.weight_decay)
 

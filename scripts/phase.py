@@ -39,8 +39,12 @@ import torch  # noqa: E402
 from jepa_maze_topology import data_dir  # noqa: E402
 from jepa_maze_topology import phase as ph  # noqa: E402
 from jepa_maze_topology.data import load_dataset  # noqa: E402
-from jepa_maze_topology.model import JEPA  # noqa: E402
-from jepa_maze_topology.train import TrainConfig, split_trajectories, train  # noqa: E402
+from jepa_maze_topology.train import (  # noqa: E402
+    TrainConfig,
+    build_model,
+    split_trajectories,
+    train,
+)
 
 ALPHAS = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0]
 KEEPS = [1.0, 0.7, 0.5, 0.3, 0.15, 0.05]
@@ -142,8 +146,7 @@ def run_conv(args: argparse.Namespace) -> None:
                 save=False,
                 device=args.device,
             )
-            torch.manual_seed(seed)  # the same initialization as train() below
-            model = JEPA(predictor_alpha=alpha)
+            model = build_model(cfg, action_dim=actions.shape[-1], image_size=frames.shape[-1])
             mu = ph.conv_mu(model, frames, actions)
             r = train(cfg)
             f0, f1 = r.checkpoints[0], r.final
