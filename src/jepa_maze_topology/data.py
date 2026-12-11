@@ -12,7 +12,8 @@ T steps each, so T + 1 states per trajectory:
 - ``actions.npy``    float32 (N, T, 2)       action in [-1, 1]^2; ``actions[:, t]`` takes
   state t to state t + 1 (for an action-conditioned JEPA: frame t, action t -> frame t + 1)
 - ``angles.npy``     float32 (N, T+1)        angle of the position around the map center
-  (the pillar's center), ``atan2(y - cy, x - cx)`` in (-pi, pi]
+  (the grid center ``meta["center"]``: the pillar's center on the pillar map, inside the
+  inner wall on the U map), ``atan2(y - cy, x - cx)`` in (-pi, pi]
 - ``walk_nodes.npy`` float32 (M, 2)          nodes of the fine grid of the free space
 - ``walk_dist.npy``  float32 (M, M)          walking (geodesic) distances between nodes;
   the walking distance between two positions is that of their nearest nodes

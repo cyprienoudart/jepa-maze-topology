@@ -133,7 +133,9 @@ def main() -> None:
             for n, t in topo.items()
         },
     }
-    (out / "topology.json").write_text(json.dumps(report, indent=2) + "\n")
+    tmp = out / ".topology.json.tmp"
+    tmp.write_text(json.dumps(report, indent=2) + "\n")
+    tmp.rename(out / "topology.json")
     plot(datasets, topo, out / "coverage.png")
     print(f"written to {out}")
 
