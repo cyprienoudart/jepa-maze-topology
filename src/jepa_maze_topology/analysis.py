@@ -32,7 +32,8 @@ Tracking file (format version 1), one per run, written by ``scripts/track.py`` u
 
 Cloud measures (:func:`cloud_measures`): ``spearman_global``, ``spearman_local``,
 ``finite_fraction`` (share of pairs connected in the kNN graph), ``n_components``,
-``h1_longest``, ``h1_second``, ``h1_ratio`` (null when there is no second bar),
+``h1_longest``, ``h1_second``, ``h1_ratio`` (null when there is no H1 bar at all,
+``Infinity`` when there is a single one: Python's ``json`` reads it back as ``inf``),
 ``h0_longest_finite``. Bar lengths are in units of the normalized cloud.
 """
 
@@ -143,7 +144,11 @@ def persistence(dist: np.ndarray, n_landmarks: int | None = N_LANDMARKS) -> list
 
 
 def h1_summary(dgms: list[np.ndarray]) -> dict:
-    """Longest and second-longest H1 bars, their ratio, and the longest finite H0 bar."""
+    """Longest and second-longest H1 bars, their ratio, and the longest finite H0 bar.
+
+    A single H1 bar is the cleanest loop there is: its ratio is ``inf``, not undefined.
+    The ratio is ``None`` only when there is no H1 bar at all.
+    """
     h0, h1 = dgms[0], dgms[1]
     life = np.sort(h1[:, 1] - h1[:, 0])[::-1] if len(h1) else np.zeros(0)
     longest = float(life[0]) if len(life) > 0 else 0.0
@@ -152,7 +157,7 @@ def h1_summary(dgms: list[np.ndarray]) -> dict:
     return {
         "h1_longest": longest,
         "h1_second": second,
-        "h1_ratio": longest / second if second > 0 else None,
+        "h1_ratio": None if longest == 0 else (longest / second if second > 0 else math.inf),
         "h0_longest_finite": float((h0_finite[:, 1] - h0_finite[:, 0]).max())
         if len(h0_finite)
         else 0.0,

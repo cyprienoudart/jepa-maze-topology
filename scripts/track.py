@@ -112,7 +112,8 @@ def track_runs(run_dirs: list[Path], ks: tuple[int, ...], n_landmarks: int, work
 
 def write_json(path: Path, obj) -> None:
     tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(obj, indent=1, allow_nan=False) + "\n")
+    # allow_nan: a single H1 bar has an infinite ratio, written as Infinity (see analysis).
+    tmp.write_text(json.dumps(obj, indent=1) + "\n")
     tmp.rename(path)
 
 

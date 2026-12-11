@@ -39,7 +39,7 @@ def noisy_segment(n=300, noise=0.05, dim=8, seed=0):
 def test_noisy_circle_has_one_clear_h1_bar(k):
     x, _ = noisy_circle()
     s = h1_summary(persistence(knn_geodesic(normalize_cloud(x), k), n_landmarks=200))
-    assert s["h1_ratio"] is None or s["h1_ratio"] > 5
+    assert s["h1_ratio"] > 5
     assert s["h1_longest"] > 1.0  # a loop of length ~2 pi in normalized units
 
 
@@ -48,6 +48,19 @@ def test_noisy_segment_has_no_h1_bar(k):
     x, _ = noisy_segment()
     s = h1_summary(persistence(knn_geodesic(normalize_cloud(x), k), n_landmarks=200))
     assert s["h1_longest"] < 0.1
+
+
+def test_single_h1_bar_is_a_clean_loop():
+    t = np.linspace(0, 2 * np.pi, 200, endpoint=False)
+    circle = np.stack([np.cos(t), np.sin(t)], axis=1)
+    s = h1_summary(persistence(knn_geodesic(normalize_cloud(circle), 5), n_landmarks=None))
+    assert s["h1_second"] == 0.0 and s["h1_longest"] > 1.0
+    assert s["h1_ratio"] == math.inf
+    assert onset([0, 1, 2], [1.0, s["h1_ratio"], s["h1_ratio"]], 2.0) == (1, 1)
+
+
+def test_no_h1_bar_has_no_ratio():
+    assert h1_summary([np.zeros((1, 2)), np.zeros((0, 2))])["h1_ratio"] is None
 
 
 def test_rankme_matches_eq1():
