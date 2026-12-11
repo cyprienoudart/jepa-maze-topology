@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 import torch
 
+from jepa_maze_topology.analysis import rankme
 from jepa_maze_topology.data import generate, save_dataset
 from jepa_maze_topology.env import MAPS
 from jepa_maze_topology.losses import REGULARIZERS, get_regularizer, jepa_loss, register, vicreg
@@ -11,7 +12,6 @@ from jepa_maze_topology.model import JEPA, Encoder, Predictor
 from jepa_maze_topology.train import (
     TrainConfig,
     checkpoint_steps,
-    effective_rank,
     fixed_set,
     load_run,
     split_trajectories,
@@ -95,11 +95,6 @@ def test_checkpoint_steps_are_log_spaced_from_zero():
     assert checkpoint_steps(5, 30) == [0, 1, 2, 3, 4, 5]
 
 
-def test_effective_rank():
-    assert effective_rank(np.ones(8)) == pytest.approx(8.0, rel=1e-6)
-    assert effective_rank(np.array([1.0, 0.0, 0.0])) == pytest.approx(1.0, rel=1e-6)
-
-
 def test_fixed_set_depends_only_on_the_dataset():
     ds = generate(MAPS["pillar"], seed=0, n_traj=10, steps=8)
     _, val = split_trajectories(10, 0.2)
@@ -136,6 +131,9 @@ def test_train_writes_the_documented_run(tmp_path):
     assert int(ckpt["step"]) == 6
     assert ckpt["embeddings"].shape == (20, 4)
     assert ckpt["singular_values"].shape == (4,)
+    # one RankMe formula: the eff_rank written at training time is analysis.rankme exactly
+    assert float(ckpt["eff_rank"]) == rankme(ckpt["singular_values"])
+    assert result.checkpoints[-1]["eff_rank"] == float(ckpt["eff_rank"])
     assert np.isnan(run.checkpoint(0)["loss"])
     assert (tmp_path / "run" / "step_000006.pt").exists()
     metrics = json.loads((tmp_path / "run" / "metrics.json").read_text())

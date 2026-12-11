@@ -56,7 +56,13 @@ from jepa_maze_topology.data import load_dataset  # noqa: E402
 from jepa_maze_topology.train import load_run, probe_r2  # noqa: E402
 
 # Short names of the variants in the figures: what each one does to the latent.
-VARIANT_LABEL = {"vicreg": "vicreg", "none": "sg", "none-nosg": "collapsed"}
+VARIANT_LABEL = {
+    "vicreg": "vicreg",
+    "none": "sg",
+    "none-nosg": "collapsed",
+    "svreg-nosg": "svreg",
+    "svreg_axis-nosg": "svreg-axis",
+}
 _REFERENCE: dict[str, tuple[np.ndarray, np.ndarray]] = {}
 
 
@@ -158,10 +164,17 @@ def _series(rec: dict, key: str, k: int | None):
     return xs, [np.nan if y is None else y for y in ys]
 
 
-def _style(rec: dict) -> dict:
-    variants = list(VARIANT_LABEL)
+def variant_colors(records: list[dict]) -> dict[str, str]:
+    """One color per variant: the known ones in :data:`VARIANT_LABEL` order, then the others
+    (any registered regularizer can be tracked) sorted, on the following colors."""
+    known = list(VARIANT_LABEL)
+    other = sorted({r["variant"] for r in records} - set(known))
+    return {v: f"C{i}" for i, v in enumerate(known + other)}
+
+
+def _style(rec: dict, colors: dict[str, str]) -> dict:
     return {
-        "color": f"C{variants.index(rec['variant'])}",
+        "color": colors[rec["variant"]],
         "ls": "-" if rec["seed"] == 0 else "--",
         "lw": 1.2,
         "label": f"{VARIANT_LABEL.get(rec['variant'], rec['variant'])} s{rec['seed']}",
@@ -186,13 +199,14 @@ def plot_curves(records: list[dict], k: int, path: Path) -> None:
         ("spearman_local", k, f"Spearman local (<=1 cell), k={k}", "linear"),
         ("h1_ratio", k, f"H1 longest / second, k={k}", "log"),
     ]
+    colors = variant_colors(records)
     fig, axes = plt.subplots(len(rows), len(maps), figsize=(6 * len(maps), 2.6 * len(rows)))
     axes = np.atleast_2d(axes).reshape(len(rows), len(maps))
     for col, m in enumerate(maps):
         for row, (key, kk, label, yscale) in enumerate(rows):
             ax = axes[row, col]
             for r in (r for r in records if r["map"] == m):
-                ax.plot(*_series(r, key, kk), **_style(r))
+                ax.plot(*_series(r, key, kk), **_style(r, colors))
             ax.axhline(THRESHOLDS[key], color="k", lw=0.6, ls=":")
             if kk is not None:
                 truth = records[[r["map"] for r in records].index(m)]["truth"][str(kk)][key]
@@ -207,6 +221,7 @@ def plot_curves(records: list[dict], k: int, path: Path) -> None:
 
 def plot_k_sweep(records: list[dict], ks: tuple[int, ...], path: Path) -> None:
     maps = sorted({r["map"] for r in records})
+    colors = variant_colors(records)
     fig, axes = plt.subplots(
         len(maps) * len(K_MEASURES),
         len(ks),
@@ -217,7 +232,7 @@ def plot_k_sweep(records: list[dict], ks: tuple[int, ...], path: Path) -> None:
         for j, k in enumerate(ks):
             ax = axes[i, j]
             for r in (r for r in records if r["map"] == m):
-                ax.plot(*_series(r, key, k), **_style(r))
+                ax.plot(*_series(r, key, k), **_style(r, colors))
             ax.axhline(THRESHOLDS[key], color="k", lw=0.6, ls=":")
             ax.set(xscale="log", yscale="log" if key == "h1_ratio" else "linear")
             ax.set_title(f"{m}: {key}, k={k}", fontsize=9)

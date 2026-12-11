@@ -43,3 +43,17 @@ def test_k_sweep_and_bars_plot_any_number_of_k_and_maps(track, tmp_path, ks, map
     track.plot_bars(records, ks[0], tmp_path / "bars.png")
     assert (tmp_path / "k_sweep.png").stat().st_size > 0
     assert (tmp_path / "bars.png").stat().st_size > 0
+
+
+def test_style_accepts_every_variant(track):
+    records = [
+        {"variant": v, "seed": 0}
+        for v in ("vicreg", "svreg-nosg", "svreg_axis-nosg", "some_new-nosg", "other")
+    ]
+    colors = track.variant_colors(records)
+    styles = [track._style(r, colors) for r in records]
+    assert len({s["color"] for s in styles}) == len(records)
+    assert styles[1]["label"] == "svreg s0"
+    assert styles[3]["label"] == "some_new-nosg s0"
+    # the known variants keep their colors whatever else is tracked
+    assert colors["vicreg"] == track.variant_colors(records[:1])["vicreg"] == "C0"
