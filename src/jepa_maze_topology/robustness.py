@@ -10,8 +10,10 @@ Pure functions reused by ``scripts/robustness.py`` (4.9):
 - :func:`reduce`            projection on the first principal components (no z-score)
 - :func:`cell_measures`     the 4.4 measures of one cloud for one (k, PCA), plus the probe
 - :func:`sector_cut`        the points outside an angular sector around the map center
-- :func:`sector_test`       the longest H1 bar of the whole cloud against the same cloud cut
-  by each of a ring of sectors: a loop around the center dies in every cut, a non-loop does not
+- :func:`sector_null`       the longest H1 bar of a cloud against the same cloud cut by each
+  of a ring of sectors around the map center, for any measure of the bar
+- :func:`sector_test`       :func:`sector_null` of the 4.4 pipeline: a loop around the center
+  dies in every cut, a non-loop does not
 - :func:`relative_threshold` halfway from the initialization to the truth
 - :func:`decode_angle`      the circular coordinate of the longest H1 bar (Gardner pipeline of
   4.7), extended to every point and aligned on the true angle around the center
@@ -147,6 +149,31 @@ def longest_h1(x: np.ndarray, k: int, n_landmarks: int | None = N_LANDMARKS) -> 
     return h1_summary(persistence(knn_geodesic(normalize_cloud(x), k), n_landmarks))["h1_longest"]
 
 
+def sector_null(
+    longest_of,
+    angles: np.ndarray,
+    n_sectors: int = N_SECTORS,
+    width: float = SECTOR_WIDTH,
+) -> dict:
+    """``longest_of(keep)`` of the whole cloud against the cloud cut by each rotated sector.
+
+    ``longest_of`` maps a boolean mask of the points kept to the longest H1 bar of that
+    sub-cloud, measured from scratch (a cut must rebuild its graph: paths through the
+    removed sector are gone). A loop around the center dies in every cut, so it is longer
+    than every cut (``significant`` of :func:`~jepa_maze_topology.circular.null_test`); a
+    bar that does not go around the center survives most cuts. Also ``cut_ratio``: the
+    longest cut bar over the whole-cloud bar (near 1 without a loop, small with one).
+    """
+    angles = np.asarray(angles, dtype=np.float64)
+    real = longest_of(np.ones(len(angles), dtype=bool))
+    starts = np.arange(n_sectors) * (2 * math.pi / n_sectors)
+    cuts = np.array([longest_of(sector_cut(angles, s, width)) for s in starts])
+    out = null_test(real, cuts)
+    out["cuts"] = [float(c) for c in cuts]
+    out["cut_ratio"] = float(cuts.max() / real) if real > 0 else None
+    return out
+
+
 def sector_test(
     x: np.ndarray,
     angles: np.ndarray,
@@ -155,22 +182,12 @@ def sector_test(
     width: float = SECTOR_WIDTH,
     n_landmarks: int | None = N_LANDMARKS,
 ) -> dict:
-    """Longest H1 bar of ``x`` against ``x`` cut by each of ``n_sectors`` rotated sectors.
+    """:func:`sector_null` of the 4.4 pipeline (kNN graph of the normalized cloud ``x``).
 
-    The cuts keep the manifold and its sampling and break any loop around the center, so a
-    true loop is longer than every cut (``significant`` of
-    :func:`~jepa_maze_topology.circular.null_test`); a bar that does not go around the
-    center survives most cuts. The cut clouds are normalized on their own: a cut that only
-    removes points leaves the scale nearly unchanged. Also ``cut_ratio``: the longest cut
-    bar over the whole-cloud bar (near 1 without a loop, small with one).
+    The cut clouds are normalized on their own: a cut that only removes points leaves the
+    scale nearly unchanged.
     """
-    real = longest_h1(x, k, n_landmarks)
-    starts = np.arange(n_sectors) * (2 * math.pi / n_sectors)
-    cuts = np.array([longest_h1(x[sector_cut(angles, s, width)], k, n_landmarks) for s in starts])
-    out = null_test(real, cuts)
-    out["cuts"] = [float(c) for c in cuts]
-    out["cut_ratio"] = float(cuts.max() / real) if real > 0 else None
-    return out
+    return sector_null(lambda keep: longest_h1(x[keep], k, n_landmarks), angles, n_sectors, width)
 
 
 def relative_threshold(init: float, truth: float, fraction: float = RELATIVE_FRACTION) -> float:
