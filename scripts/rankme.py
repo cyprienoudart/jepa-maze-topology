@@ -15,11 +15,12 @@ Outputs in ``$JEPA_MAZE_TOPOLOGY_DATA/figures/4.6/``:
 
 - ``rankme.json``       every measure per checkpoint, the sample-size study, the summary
 - ``scatter.png``       RankMe against probe R^2, colored by run and by step, with the
-  necessity envelope (best R^2 reached at or below each rank)
+  necessity envelope of each method (best R^2 reached at or below each rank)
 - ``definitions.png``   the other rank definitions against probe R^2, Spearman per panel
 - ``sample_size.png``   RankMe against the number of samples, relative to the full pool
 - ``pc_probe.png``      probe R^2 on the top-k principal axes, against k
-- the summary (Spearman per variant, necessity checks) is also printed.
+- the summary is also printed. Every comparison with the probe (Spearman, necessity checks,
+  envelopes) is made within one method (regularizer), never across methods (Garrido et al.).
 """
 
 from __future__ import annotations
@@ -148,23 +149,55 @@ def _column(records: list[dict], key: str, variant: str | None = None) -> np.nda
     )
 
 
+def _method_summary(records: list[dict], variant: str) -> dict:
+    """Necessity checks within one method (RankMe is only compared inside a method)."""
+    rk, r2 = _column(records, "rankme", variant), _column(records, "probe_r2", variant)
+    ceiling = r2[rk >= CEILING]
+    trained = [c for r in records if r["variant"] == variant for c in r["checkpoints"] if c["step"]]
+    return {
+        "n_checkpoints": int(len(rk)),
+        "spearman_rankme_without_step0": _spearman(
+            [c["rankme"] for c in trained], [c["probe_r2"] for c in trained]
+        ),
+        "rankme_min": float(rk.min()),
+        # null when no checkpoint of the method reaches the R^2
+        f"min_rankme_with_r2_ge_{GOOD_R2}": None
+        if math.isnan(lowest := min_rank_reaching(rk, r2, GOOD_R2))
+        else lowest,
+        f"share_below_10_with_r2_ge_{GOOD_R2}": float((r2[rk < 10] >= GOOD_R2).mean())
+        if (rk < 10).any()
+        else None,
+        f"ceiling_rankme_ge_{CEILING}": {
+            "n": int(len(ceiling)),
+            "r2_min": float(ceiling.min()) if len(ceiling) else None,
+            "r2_max": float(ceiling.max()) if len(ceiling) else None,
+        },
+        "pc_probe_r2_max_over_trained_checkpoints": {
+            str(k): float(max(c["pc_probe_r2"][str(k)] for c in trained)) for k in PC_KS[:3]
+        },
+    }
+
+
 def summarize(records: list[dict]) -> dict:
+    """Every comparison of RankMe with the probe is made within one method, never pooled.
+
+    Only the estimator's own properties (subsample error, constant definitions) span all
+    checkpoints: they do not compare methods.
+    """
     variants = [v for v in VARIANT_LABEL if any(r["variant"] == v for r in records)]
-    spear = {}
-    for key in ("rankme", *DEFINITIONS):
-        spear[key] = {"all": _spearman(_column(records, key), _column(records, "probe_r2"))}
-        for v in variants:
-            spear[key][VARIANT_LABEL[v]] = _spearman(
-                _column(records, key, v), _column(records, "probe_r2", v)
-            )
+    spear = {
+        key: {
+            VARIANT_LABEL[v]: _spearman(_column(records, key, v), _column(records, "probe_r2", v))
+            for v in variants
+        }
+        for key in ("rankme", *DEFINITIONS)
+    }
     per_run = {
         r["run"]: _spearman(
             [c["rankme"] for c in r["checkpoints"]], [c["probe_r2"] for c in r["checkpoints"]]
         )
         for r in records
     }
-    rk, r2 = _column(records, "rankme"), _column(records, "probe_r2")
-    ceiling = r2[rk >= CEILING]
     k_needed = {}
     for r in records:
         last = r["checkpoints"][-1]
@@ -185,23 +218,9 @@ def summarize(records: list[dict]) -> dict:
     return {
         "spearman_vs_probe_r2": spear,
         "spearman_rankme_per_run": per_run,
-        "n_checkpoints": int(len(rk)),
-        "rankme_min": float(rk.min()),
-        f"min_rankme_with_r2_ge_{GOOD_R2}": min_rank_reaching(rk, r2, GOOD_R2),
-        f"share_below_10_with_r2_ge_{GOOD_R2}": float((r2[rk < 10] >= GOOD_R2).mean())
-        if (rk < 10).any()
-        else math.nan,
-        f"ceiling_rankme_ge_{CEILING}": {
-            "n": int(len(ceiling)),
-            "r2_min": float(ceiling.min()) if len(ceiling) else math.nan,
-            "r2_max": float(ceiling.max()) if len(ceiling) else math.nan,
-        },
+        "by_method": {VARIANT_LABEL[v]: _method_summary(records, v) for v in variants},
         f"pc_k_needed_for_r2_ge_{GOOD_R2}_at_last_step": k_needed,
         "fixed_set_subsample_max_rel_error": fixed_spread,
-        "pc_probe_r2_max_over_checkpoints": {
-            str(k): float(max(c["pc_probe_r2"][str(k)] for r in records for c in r["checkpoints"]))
-            for k in PC_KS[:3]
-        },
         "constant_definitions": {
             key: float(_column(records, key)[0])
             for key in DEFINITIONS
@@ -249,11 +268,22 @@ def plot_scatter(records: list[dict], summary: dict, path: Path) -> None:
             marker=st["marker"],
             alpha=st["alpha"],
         )
-    env_x, env_y = necessity_envelope(_column(records, "rankme"), _column(records, "probe_r2"))
-    ax.step(env_x, env_y, where="post", color="k", lw=1.2, label="best R² at or below rank")
+    for i, v in enumerate(VARIANT_LABEL):  # one envelope per method, never pooled
+        if any(r["variant"] == v for r in records):
+            env_x, env_y = necessity_envelope(
+                _column(records, "rankme", v), _column(records, "probe_r2", v)
+            )
+            ax.step(
+                env_x,
+                env_y,
+                where="post",
+                color=f"C{i}",
+                lw=1.5,
+                label=f"{VARIANT_LABEL[v]}: best R² at or below rank",
+            )
     rho = summary["spearman_vs_probe_r2"]["rankme"]
     ax.set_title(
-        "by run (o pillar, s U; pale: seed 1); Spearman " + _fmt(rho),
+        "by run (o pillar, s U; pale: seed 1); Spearman within each method: " + _fmt(rho),
         fontsize=9,
     )
     ax.legend(fontsize=6, ncol=2, loc="lower left")
@@ -375,8 +405,10 @@ def print_summary(summary: dict) -> None:
     print("Spearman(RankMe, probe R²) per run:")
     for run, rho in summary["spearman_rankme_per_run"].items():
         print(f"  {run:22s} {_fmt({'': rho}, 3)}")
+    for method, val in summary["by_method"].items():
+        print(f"{method}: {val}")
     for key, val in summary.items():
-        if key not in ("spearman_vs_probe_r2", "spearman_rankme_per_run"):
+        if key not in ("spearman_vs_probe_r2", "spearman_rankme_per_run", "by_method"):
             print(f"{key}: {val}")
 
 
