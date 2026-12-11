@@ -18,7 +18,9 @@ T steps each, so T + 1 states per trajectory:
 - ``walk_dist.npy``  float32 (M, M)          walking (geodesic) distances between nodes;
   the walking distance between two positions is that of their nearest nodes
   (:meth:`Dataset.walk_graph` then :meth:`~jepa_maze_topology.env.WalkGraph.distances`)
-- ``meta.json``      map name and ASCII grid, seed, dynamics, sizes, format version
+- ``meta.json``      map name, ASCII grid and ``periodic`` (True for a torus map; absent in
+  datasets written before periodic maps existed, which all have walls: read as False),
+  seed, dynamics, sizes, format version
 
 Trajectories are independent (uniform free start, at rest, own random actions), so any
 split by trajectory index is a fair train / validation split. Load with
@@ -89,6 +91,7 @@ def generate(
         "format_version": FORMAT_VERSION,
         "map": maze.name,
         "ascii": maze.to_ascii(),
+        "periodic": maze.periodic,
         "center": maze.center.tolist(),
         "seed": seed,
         "n_traj": n_traj,
@@ -136,4 +139,5 @@ def load_dataset(path: Path, mmap: bool = True) -> Dataset:
     arrays = {
         name: np.load(path / f"{name}.npy", mmap_mode="r" if mmap else None) for name in ARRAYS
     }
-    return Dataset(maze=maze_from_ascii(meta["ascii"], meta["map"]), meta=meta, **arrays)
+    maze = maze_from_ascii(meta["ascii"], meta["map"], periodic=meta.get("periodic", False))
+    return Dataset(maze=maze, meta=meta, **arrays)
