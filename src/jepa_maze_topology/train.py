@@ -344,3 +344,16 @@ def load_run(path: Path) -> Run:
         fixed = {k: f[k] for k in f.files}
     metrics = json.loads((path / "metrics.json").read_text())
     return Run(path, meta, fixed, list(meta["checkpoint_steps"]), metrics)
+
+
+def load_model(run: Run, step: int, image_size: int, action_dim: int = 2) -> JEPA:
+    """The JEPA of a run's checkpoint ``step`` (``step_<s>.pt``), on the CPU, in eval mode.
+
+    Built by :func:`build_model` from the run's config, so a saved checkpoint is read back
+    into exactly the model that was trained. ``image_size`` is the side of the dataset's
+    frames, ``action_dim`` the width of its actions.
+    """
+    model = build_model(TrainConfig(**run.meta["config"]), action_dim, image_size)
+    state = torch.load(run.path / f"step_{step:06d}.pt", map_location="cpu", weights_only=True)
+    model.load_state_dict(state)
+    return model.eval()

@@ -61,8 +61,12 @@ from jepa_maze_topology.circular import (  # noqa: E402
     zscore,
 )
 from jepa_maze_topology.data import load_dataset  # noqa: E402
-from jepa_maze_topology.model import JEPA  # noqa: E402
-from jepa_maze_topology.train import embed, load_run, split_trajectories  # noqa: E402
+from jepa_maze_topology.train import (  # noqa: E402
+    embed,
+    load_model,
+    load_run,
+    split_trajectories,
+)
 
 FORMAT_VERSION = 1
 # 6 of the 31 log-spaced checkpoints: the escape from collapse (13, 22), the onsets of 4.4
@@ -85,19 +89,7 @@ def held_out(run) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 def encode(run, step: int, frames: np.ndarray) -> np.ndarray:
     """Online-encoder latents of ``frames`` with the weights saved at ``step``."""
-    cfg = run.meta["config"]
-    model = JEPA(
-        latent_dim=cfg["latent_dim"],
-        image_size=frames.shape[-1],
-        encoder_width=cfg["encoder_width"],
-        predictor_hidden=cfg["predictor_hidden"],
-        predictor_alpha=cfg["predictor_alpha"],
-        predictor_residual=cfg["predictor_residual"],
-        ema_momentum=cfg["ema_momentum"],
-    )
-    state = torch.load(run.path / f"step_{step:06d}.pt", map_location="cpu", weights_only=True)
-    model.load_state_dict(state)
-    model.eval()
+    model = load_model(run, step, image_size=frames.shape[-1])
     return embed(model, torch.from_numpy(frames)).astype(np.float64)
 
 
