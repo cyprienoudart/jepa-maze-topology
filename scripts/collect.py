@@ -1,14 +1,20 @@
-"""Collect the pillar and U datasets, then check the ground-truth topology of true positions.
+"""Collect the maze datasets, then check the ground-truth topology of true positions.
 
-    uv run python scripts/collect.py [--maps pillar u] [--n-traj 200] [--steps 100] [--seed 0]
+    uv run python scripts/collect.py [--maps pillar u twopillar torus] [--n-traj 200]
+        [--steps 100] [--seed 0]
 
 Writes ``$JEPA_MAZE_TOPOLOGY_DATA/mazes/<map>/`` (format in ``jepa_maze_topology.data``),
-plus ``coverage.png`` and ``topology.json`` in ``$JEPA_MAZE_TOPOLOGY_DATA/mazes/``.
+plus ``coverage-<map>.png`` and ``topology.json`` in ``$JEPA_MAZE_TOPOLOGY_DATA/mazes/``;
+``topology.json`` keeps the maps that were not collected this time. Map ``i`` of the registry
+(``MAPS``) uses seed ``--seed + i``, whatever the maps asked for, so collecting one map again
+gives the same dataset.
 
-Topology check: persistent homology (ripser, H0 and H1) of a random subsample of true
-positions, with Euclidean distances and with walking distances. A clear H1 bar is expected
-for the pillar map and none for the U map, at least with walking distances (Euclidean
-distances can bridge the two arms of the U across its inner wall).
+Topology check: persistent homology (ripser) of a random subsample of true positions, with
+straight-line distances between the true state coordinates (the position, or the flat torus
+of a periodic map) and with walking distances: H0 and H1 on ``--ph-points`` points, H2 on
+``--h2-points``. Bars are counted with :func:`jepa_maze_topology.analysis.bar_count` and
+compared with :data:`EXPECTED`, at least with walking distances (straight lines can bridge
+the two arms of the U across its inner wall).
 """
 
 from __future__ import annotations
@@ -28,6 +34,7 @@ from ripser import ripser  # noqa: E402
 from scipy.spatial.distance import cdist  # noqa: E402
 
 from jepa_maze_topology import data_dir  # noqa: E402
+from jepa_maze_topology.analysis import bar_measures  # noqa: E402
 from jepa_maze_topology.data import Dataset, generate, save_dataset  # noqa: E402
 from jepa_maze_topology.env import MAPS  # noqa: E402
 
@@ -36,18 +43,25 @@ from jepa_maze_topology.env import MAPS  # noqa: E402
 # (500 points, about 0.25 cell apart) gives bars of about 0.5 cell.
 CLEAR_MIN = 1.0
 CLEAR_RATIO = 3.0
+# Betti numbers (b1, b2) of each map's configuration space: loops, then enclosed voids.
+EXPECTED = {"pillar": (1, 0), "u": (0, 0), "twopillar": (2, 0), "torus": (2, 1)}
 
 
-def topology_check(ds: Dataset, n_points: int, seed: int) -> dict:
+def topology_check(ds: Dataset, n_points: int, h2_points: int, seed: int) -> dict:
     rng = np.random.default_rng(seed)
     flat = np.asarray(ds.positions).reshape(-1, 2)
     pts = flat[rng.choice(len(flat), size=n_points, replace=False)]
-    out: dict = {"n_points": n_points}
+    state = ds.maze.state_coordinates(pts)
+    out: dict = {"n_points": n_points, "h2_points": h2_points}
     for metric, dist in [
-        ("euclidean", cdist(pts, pts)),
+        ("euclidean", cdist(state, state)),
         ("walking", ds.walk_graph().distances(pts)),
     ]:
-        h1 = ripser(dist, maxdim=1, distance_matrix=True)["dgms"][1]
+        dgms = ripser(dist, maxdim=1, distance_matrix=True)["dgms"]
+        h1 = dgms[1]
+        # H2 on the first h2_points of the (already random) subsample: H2 is far costlier.
+        dgms2 = ripser(dist[:h2_points, :h2_points], maxdim=2, distance_matrix=True)["dgms"]
+        bars1, bars2 = bar_measures(dgms, 1), bar_measures(dgms2, 2)
         life = np.sort(h1[:, 1] - h1[:, 0])[::-1]
         top1 = life[0] if len(life) else 0.0
         top2 = life[1] if len(life) > 1 else 0.0
@@ -56,6 +70,9 @@ def topology_check(ds: Dataset, n_points: int, seed: int) -> dict:
             "top1_over_top2": round(float(top1 / max(top2, 1e-9)), 2),
             "clear_loop": bool(top1 >= CLEAR_MIN and top1 >= CLEAR_RATIO * top2),
             "no_loop": bool(top1 < CLEAR_MIN),
+            "h1_count": bars1["h1_count"],
+            "h2_top_lifetimes": [round(float(v), 3) for v in bars2["h2_top"][:3]],
+            "h2_count": bars2["h2_count"],
             "diagram": h1.tolist(),
         }
     return out
@@ -111,32 +128,41 @@ def main() -> None:
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--ph-points", type=int, default=500)
+    parser.add_argument("--h2-points", type=int, default=250)
     parser.add_argument("--out", type=Path, default=None, help="default: $DATA/mazes")
     args = parser.parse_args()
     out = args.out or data_dir() / "mazes"
 
-    datasets, topo = {}, {}
-    for offset, name in enumerate(args.maps):
-        t0 = time.time()
-        ds = generate(MAPS[name], seed=args.seed + offset, n_traj=args.n_traj, steps=args.steps)
-        save_dataset(ds, out / name)
-        topo[name] = topology_check(ds, args.ph_points, seed=args.seed)
-        datasets[name] = ds
-        summary = {m: _without_diagram(topo[name][m]) for m in ("euclidean", "walking")}
-        print(f"{name}: {ds.frames.shape} frames in {time.time() - t0:.1f}s, {summary}")
-
+    report_path = out / "topology.json"
+    old = json.loads(report_path.read_text()) if report_path.exists() else {}
     report = {
-        "args": {k: str(v) for k, v in vars(args).items()},
         "criteria": {"clear_min": CLEAR_MIN, "clear_ratio": CLEAR_RATIO},
-        "maps": {
-            n: {m: _without_diagram(t[m]) for m in ("euclidean", "walking")}
-            for n, t in topo.items()
-        },
+        "expected": {n: {"h1": b1, "h2": b2} for n, (b1, b2) in EXPECTED.items()},
+        "maps": old.get("maps", {}),
     }
+    out.mkdir(parents=True, exist_ok=True)
+    for name in args.maps:
+        t0 = time.time()
+        seed = args.seed + list(MAPS).index(name)
+        ds = generate(MAPS[name], seed=seed, n_traj=args.n_traj, steps=args.steps)
+        save_dataset(ds, out / name)
+        topo = topology_check(ds, args.ph_points, args.h2_points, seed=args.seed)
+        summary = {m: _without_diagram(topo[m]) for m in ("euclidean", "walking")}
+        print(f"{name}: {ds.frames.shape} frames in {time.time() - t0:.1f}s, {summary}")
+        b1, b2 = EXPECTED[name]
+        walking = summary["walking"]
+        if (walking["h1_count"], walking["h2_count"]) != (b1, b2):
+            print(
+                f"WARNING {name}: walking-distance bars {walking['h1_count']} H1, "
+                f"{walking['h2_count']} H2, expected {b1} H1, {b2} H2"
+            )
+        run_args = {k: str(v) for k, v in vars(args).items() if k != "maps"}
+        report["maps"][name] = summary | {"args": run_args | {"seed": seed}}
+        plot({name: ds}, {name: topo}, out / f"coverage-{name}.png")
+
     tmp = out / ".topology.json.tmp"
     tmp.write_text(json.dumps(report, indent=2) + "\n")
-    tmp.rename(out / "topology.json")
-    plot(datasets, topo, out / "coverage.png")
+    tmp.rename(report_path)
     print(f"written to {out}")
 
 
