@@ -138,16 +138,18 @@ def test_two_pillars_and_torus_maps():
 
 
 def test_walking_around_each_pillar_and_across_the_torus_edge():
+    # Points off the half-way marks between fine nodes (multiples of 1/8 of a cell), so the
+    # nearest node is unique and the distances do not depend on how ties are broken.
     two = build_walk_graph(MAPS["twopillar"], DYN.radius)
     # Above and below the left pillar, then the right one: around it on either side.
-    a, b = np.array([[4.0, 2.0], [8.0, 2.0]]), np.array([[4.0, 6.0], [8.0, 6.0]])
+    a, b = np.array([[4.1, 2.1], [8.1, 2.1]]), np.array([[4.1, 5.9], [8.1, 5.9]])
     d = two.distances(a, b)
-    # 4 cells straight through the pillar, about 6 around it.
+    # About 4 cells straight through the pillar, about 6 around it.
     assert 5.0 < d[0, 0] < 7.0 and 5.0 < d[1, 1] < 7.0
     torus = build_walk_graph(MAPS["torus"], DYN.radius)
-    edge = torus.distances(np.array([[0.5, 4.0]]), np.array([[7.5, 4.0], [4.5, 4.0]]))[0]
-    assert edge[0] < 1.1  # one cell, across the glued edges
-    assert abs(edge[1] - 4.0) < 0.1  # half a period: the farthest along that axis
+    edge = torus.distances(np.array([[0.4, 4.1]]), np.array([[7.6, 4.1], [4.4, 4.1]]))[0]
+    assert abs(edge[0] - 0.75) < 1e-5  # nodes 0.375 and 7.625: across the glued edges
+    assert abs(edge[1] - 4.0) < 1e-5  # nodes 0.375 and 4.375: half a period, the farthest
     assert torus.dist.max() <= 4.0 * np.sqrt(2) + 1e-4  # nothing farther than half a period
 
 
