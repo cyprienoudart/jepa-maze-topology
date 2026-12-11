@@ -2,6 +2,7 @@
 
     uv run python scripts/robustness.py [--runs pillar-none-s0 ...] [--workers 2]
         [--ks 5 10 20 40] [--ns 250 500 1000 2000] [--pcas 0 6 16] [--replot]
+        [--figures DIR]
 
 Two nested image sets per map, the same for every run and every choice
 (:mod:`jepa_maze_topology.robustness`):
@@ -23,12 +24,13 @@ One thread per worker process.
 
 Output under ``$JEPA_MAZE_TOPOLOGY_DATA``:
 
-- ``robustness/truth.json``   ``{map: {sampling: {n: {k: measures, "sector@k<k>": test}}}}``
+- ``robustness/truth.json``   ``{map: {sampling: {n: {k: measures, "sector@k<k>": test}}}}``,
+  updated cell by cell (a smaller grid keeps the other cells)
 - ``robustness/<run>.json``   ``params``, ``checkpoints`` (``step``, ``grid``, ``cells``:
   ``{sampling: {n: {pca: {k: measures}}}}``, ``sector``: ``{sampling: {k: test}}``),
   ``onsets`` (every cell, over the grid steps) and ``onsets_fine`` (the base cells, over
   every checkpoint): ``{sampling/n/pca/k: {measure: [first, sustained]}}``
-- ``figures/4.9/``: ``truth_sampling.png`` (the truth's H1 bars, both samplings),
+- ``figures/4.9/`` (or ``--figures``): ``truth_sampling.png`` (the truth's H1 bars, both samplings),
   ``onset_grid_<sampling>.png`` (H1 onset over the grid steps against k for every n, seeds
   as error bars, one row per PCA, the probe onset dashed), ``base_curves.png`` (the base
   cells along every checkpoint), ``sector.png`` (whole-cloud bar over the longest cut, along
@@ -106,7 +108,13 @@ SECTOR_KS_BASE = {"uniform": (10,)}  # at every other checkpoint
 SECTOR_MAPS = ("pillar", "u")
 SET_SEED = 0
 SAMPLINGS = ("traj", "uniform")
-VARIANT_LABEL = {"vicreg": "vicreg", "none": "sg", "none-nosg": "collapsed"}
+VARIANT_LABEL = {
+    "vicreg": "vicreg",
+    "none": "sg",
+    "none-nosg": "collapsed",
+    "svreg-nosg": "svreg",
+    "svreg_axis-nosg": "svreg-axis",
+}
 KEEP = (
     "spearman_global",
     "spearman_local",
@@ -205,6 +213,18 @@ def grid_cells(
     return cells, sector
 
 
+def encode(run, step: int, sets: dict, samplings=SAMPLINGS) -> dict:
+    """``{sampling: (n, d) float64 embeddings}`` of the sets' frames at checkpoint ``step``."""
+    encoder = load_encoder(run, step, sets["traj"]["frames"].shape[-1])
+    emb = {}
+    with torch.no_grad():  # the encoder scales uint8 frames itself
+        for s in samplings:
+            f = torch.from_numpy(sets[s]["frames"])
+            emb[s] = torch.cat([encoder(f[i : i + 500]) for i in range(0, len(f), 500)])
+            emb[s] = emb[s].numpy().astype(np.float64)
+    return emb
+
+
 def _measure(job) -> dict:
     """One checkpoint: the base cells, or the whole grid at a grid step; sector tests."""
     run_dir, step, ks, ns, pcas, grid_steps, dense = job
@@ -215,13 +235,7 @@ def _measure(job) -> dict:
     spec, sector_ks = (full_spec(ks, ns, pcas), SECTOR_KS) if on_grid else (BASE, SECTOR_KS_BASE)
     if dense:
         spec, sector_ks = DENSE_SPEC, SECTOR_KS
-    encoder = load_encoder(run, step, sets["traj"]["frames"].shape[-1])
-    emb = {}
-    with torch.no_grad():  # the encoder scales uint8 frames itself
-        for s in SAMPLINGS:
-            f = torch.from_numpy(sets[s]["frames"])
-            emb[s] = torch.cat([encoder(f[i : i + 500]) for i in range(0, len(f), 500)])
-            emb[s] = emb[s].numpy().astype(np.float64)
+    emb = encode(run, step, sets)
     cells, sector = grid_cells(lambda s: emb[s], sets, run.meta["config"]["map"], spec, sector_ks)
     out = {"step": step, "grid": on_grid, "cells": cells, "sector": sector}
     if dense:
@@ -398,6 +412,21 @@ def run_onsets(checkpoints: list[dict], truth: dict) -> dict:
     return out
 
 
+def merge_cells(old: dict, new: dict) -> dict:
+    """``old`` updated by ``new`` down to the leaves (a cell is a dict with no dict value).
+
+    A run on a smaller grid refreshes its own cells of ``truth.json`` and keeps the others.
+    """
+    out = dict(old)
+    for key, value in new.items():
+        nested = isinstance(value, dict) and any(isinstance(v, dict) for v in value.values())
+        if nested and isinstance(out.get(key), dict):
+            out[key] = merge_cells(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
 def write_json(path: Path, obj) -> None:
     tmp = path.with_name(f".{path.name}.tmp")
     tmp.write_text(json.dumps(obj, indent=1) + "\n")
@@ -470,7 +499,14 @@ NEVER = 6000  # drawn above the last step (3000) for "never reached"
 def plot_onset_grid(records: list[dict], measure: str, sampling: str, path: Path) -> None:
     """Onset (sustained) of ``measure`` against k, one line per n, seeds as error bars."""
     groups = sorted({_map_variant(r) for r in records})
-    pcas = sorted({int(p) for r in records for p in r["checkpoints"][0]["cells"][sampling]["250"]})
+    pcas = sorted(
+        {
+            int(p)
+            for r in records
+            for by_pca in r["checkpoints"][0]["cells"][sampling].values()
+            for p in by_pca
+        }
+    )
     fig, axes = plt.subplots(
         len(pcas), len(groups), figsize=(4 * len(groups), 3.2 * len(pcas)), squeeze=False
     )
@@ -677,10 +713,11 @@ def main() -> None:
     parser.add_argument("--truth-only", action="store_true")
     parser.add_argument("--train-dense", action="store_true", help="train the dense runs (MPS)")
     parser.add_argument("--dense", action="store_true", help="measure the dense runs")
+    parser.add_argument("--figures", type=Path, default=None, help="default: figures/4.9")
     args = parser.parse_args()
     root = data_dir()
     out = root / "robustness"
-    figures = root / "figures" / "4.9"
+    figures = args.figures or root / "figures" / "4.9"
     out.mkdir(parents=True, exist_ok=True)
     figures.mkdir(parents=True, exist_ok=True)
     if args.train_dense:
@@ -701,7 +738,7 @@ def main() -> None:
         )
         truth = measure_truth(maps, ks, ns)
         old = json.loads((out / "truth.json").read_text()) if (out / "truth.json").exists() else {}
-        write_json(out / "truth.json", {**old, **truth})
+        write_json(out / "truth.json", merge_cells(old, truth))
         for m in maps:
             for s in SAMPLINGS:
                 for n in truth[m][s]:
