@@ -2,6 +2,13 @@
 
 Tracking the shape of a small JEPA world model's latent space while it trains.
 
+> **This repository is an independent re-work / reproduction of Ren et al., *The Content-Geometry Tradeoff in World Models: When JEPA Learns Latent Maps* (and of De Melo Costa et al., *Drive vs. Decay*; Gardner et al., *Toroidal topology of population activity in grid cells*; Garrido et al., *RankMe*).** It is not affiliated with the authors of these papers. The final deck, a text summary of it and the papers whose license allows redistribution are in [`presentation/`](presentation/).
+>
+> - Mengye Ren, Ying Wang, Christopher Hoang, Yilun Kuang, Yann LeCun. *The Content-Geometry Tradeoff in World Models: When JEPA Learns Latent Maps*. arXiv:2611.35007, 2026. <https://arxiv.org/abs/2611.35007>
+> - José Lucas De Melo Costa, Seong Woo Ahn, Fabrice Popineau, Arpad Rimmel, Bich-Liên Doan. *Drive vs. Decay: On the Training Dynamics of Joint-Embedding Predictive Architectures*. NeurIPS 2026. arXiv:2610.02344. <https://arxiv.org/abs/2610.02344>
+> - Richard J. Gardner, Erik Hermansen, Marius Pachitariu, Yoram Burak, Nils A. Baas, Benjamin A. Dunn, May-Britt Moser, Edvard I. Moser. *Toroidal topology of population activity in grid cells*. Nature 602, 123–128, 2022. <https://doi.org/10.1038/s41586-021-04268-7>
+> - Quentin Garrido, Randall Balestriero, Laurent Najman, Yann LeCun. *RankMe: Assessing the downstream performance of pretrained self-supervised representations by their rank*. ICML 2023. arXiv:2210.02885. <https://arxiv.org/abs/2210.02885>
+
 > Work in progress. The repository currently holds the project setup only; the code arrives task by task.
 
 ## Question
@@ -36,7 +43,7 @@ CPU or Apple MPS, a few minutes per training run.
 - De Melo Costa et al., *Drive vs Decay*, arXiv:2610.02344 (NeurIPS 2026), [code](https://github.com/jose-melo/drive-vs-decay): the early near-collapse phase of JEPA training.
 - Garrido et al., *RankMe: Assessing the downstream performance of pretrained self-supervised representations by their rank*, arXiv:2210.02885.
 - Gardner et al., *Toroidal topology of population activity in grid cells*, Nature 602, 2022: persistent homology of a neural map.
-- Ren et al., arXiv:2611.35007: content versus geometry in learned representations.
+- Ren et al., *The Content-Geometry Tradeoff in World Models: When JEPA Learns Latent Maps*, arXiv:2611.35007: content versus geometry in JEPA world models (SVReg, Slow SVReg).
 
 ## Setup
 
