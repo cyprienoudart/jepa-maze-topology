@@ -9,8 +9,6 @@ Tracking the shape of a small JEPA world model's latent space while it trains.
 > - Richard J. Gardner, Erik Hermansen, Marius Pachitariu, Yoram Burak, Nils A. Baas, Benjamin A. Dunn, May-Britt Moser, Edvard I. Moser. *Toroidal topology of population activity in grid cells*. Nature 602, 123–128, 2022. <https://doi.org/10.1038/s41586-021-04268-7>
 > - Quentin Garrido, Randall Balestriero, Laurent Najman, Yann LeCun. *RankMe: Assessing the downstream performance of pretrained self-supervised representations by their rank*. ICML 2023. arXiv:2210.02885. <https://arxiv.org/abs/2210.02885>
 
-> Work in progress. The repository currently holds the project setup only; the code arrives task by task.
-
 ## Question
 
 A small action-conditioned JEPA learns to predict the next embedding of a top-down view of a maze, given the action taken. Two maps:

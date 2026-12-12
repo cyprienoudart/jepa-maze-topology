@@ -4,7 +4,7 @@ The final deck of the jepa-maze-topology mini-project, a text summary of it, and
 
 | File | Content |
 |---|---|
-| [`jepa-maze-topology-deck.pdf`](jepa-maze-topology-deck.pdf) | Final deck, 39 slides, in French. Every slide with a number cites, in its footer, the task and commit that reproduce it. |
+| [`jepa-maze-topology-deck.pdf`](jepa-maze-topology-deck.pdf) | Final deck, 39 slides, in French. Every slide with a number cites its source in the footer: the task and commit that reproduce it, or the section of the paper. |
 | [`papers/de-melo-costa-2026-drive-vs-decay.pdf`](papers/de-melo-costa-2026-drive-vs-decay.pdf) | De Melo Costa et al., *Drive vs. Decay*. CC BY 4.0, unchanged copy of arXiv:2610.02344. |
 | [`papers/gardner-2022-toroidal-topology.pdf`](papers/gardner-2022-toroidal-topology.pdf) | Gardner et al., *Toroidal topology of population activity in grid cells*. CC BY 4.0. Change: raster images recompressed to about 130 dpi to keep the file under 5 MB; text and vector content unchanged. |
 
